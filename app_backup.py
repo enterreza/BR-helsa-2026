@@ -190,29 +190,78 @@ def load_weekly_review_log():
     try:
         url = f"https://docs.google.com/spreadsheets/d/{SHEET_ID}/gviz/tq?tqx=out:csv&sheet={quote('weekly_review_log')}"
         df_raw = pd.read_csv(url, dtype=str, header=None)
-        
-        # Cari baris header yang memuat 'Week Code' dan 'Cabang'
+        if df_raw.empty:
+            return pd.DataFrame()
+
+        # Cari baris header secara fleksibel (case-insensitive)
         header_idx = None
         for idx, row in df_raw.iterrows():
-            row_vals = [str(v).strip() for v in row.values if pd.notna(v)]
-            if 'Week Code' in row_vals and 'Cabang' in row_vals:
+            row_vals_lower = [str(v).strip().lower() for v in row.values if pd.notna(v) and str(v).strip() != '']
+            if any('cabang' in v for v in row_vals_lower) and (
+                any('week' in v for v in row_vals_lower) or any('deviation' in v for v in row_vals_lower) or any('bukti' in v for v in row_vals_lower)
+            ):
                 header_idx = idx
                 break
-        
+
+        # Fallback: jika tidak ketemu baris header khusus, pakai baris pertama yang punya >= 3 kolom terisi
+        if header_idx is None:
+            for idx, row in df_raw.iterrows():
+                non_empty = [str(v).strip() for v in row.values if pd.notna(v) and str(v).strip() != '']
+                if len(non_empty) >= 3:
+                    header_idx = idx
+                    break
+
         if header_idx is None:
             return pd.DataFrame()
-        
+
+        raw_headers = [str(c).strip() if pd.notna(c) and str(c).strip() != '' else f"Col_{i}" for i, c in enumerate(df_raw.iloc[header_idx])]
         df_log = df_raw.iloc[header_idx + 1:].copy()
-        df_log.columns = [str(c).strip() if pd.notna(c) else f"Col_{i}" for i, c in enumerate(df_raw.iloc[header_idx])]
-        df_log = df_log.loc[:, ~df_log.columns.str.startswith('Col_')]
-        
-        if 'Cabang' in df_log.columns:
-            df_log = df_log[df_log['Cabang'].notna() & (df_log['Cabang'].str.strip() != '')].copy()
-        
-        return df_log.fillna("-")
+        df_log.columns = raw_headers
+
+        # Hapus baris yang seluruh selnya kosong atau hanya duplikat header/banner
+        df_log = df_log.dropna(how='all').copy()
+        for col in df_log.columns:
+            df_log[col] = df_log[col].fillna('').astype(str).str.strip()
+
+        # Buang baris yang benar-benar kosong di semua kolom
+        df_log = df_log[df_log.apply(lambda r: any(val != '' for val in r.values), axis=1)].copy()
+
+        # Normalisasi nama kolom standar jika mirip
+        rename_map = {}
+        for col in df_log.columns:
+            cl = col.lower()
+            if 'week' in cl and 'code' in cl:
+                rename_map[col] = 'Week Code'
+            elif 'tanggal' in cl and 'review' in cl:
+                rename_map[col] = 'Tanggal Review'
+            elif cl == 'bulan':
+                rename_map[col] = 'Bulan'
+            elif cl == 'cabang':
+                rename_map[col] = 'Cabang'
+            elif 'deviation' in cl:
+                rename_map[col] = 'Top Deviation Metric'
+            elif 'bukti' in cl:
+                rename_map[col] = 'Bukti (Data Internal & Eksternal)'
+            elif 'insight' in cl:
+                rename_map[col] = 'Insight (Akar Masalah & Pola Pasar)'
+            elif 'dampak' in cl:
+                rename_map[col] = 'Dampak Bisnis (Revenue / EBITDA Margin)'
+            elif 'rekomendasi' in cl or 'action plan' in cl:
+                rename_map[col] = 'Rekomendasi & Action Plan BOD RS'
+            elif 'eskalasi' in cl:
+                rename_map[col] = 'Eskalasi ke HMD / MD Hospital'
+            elif cl == 'pic':
+                rename_map[col] = 'PIC'
+            elif 'due' in cl:
+                rename_map[col] = 'Due Date'
+            elif cl == 'status':
+                rename_map[col] = 'Status'
+
+        df_log.rename(columns=rename_map, inplace=True)
+        return df_log.replace('', '-')
     except Exception:
         return pd.DataFrame()
-
+        
 def to_excel(df):
     output = BytesIO()
     with pd.ExcelWriter(output, engine='xlsxwriter') as writer:
