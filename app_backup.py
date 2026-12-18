@@ -12,8 +12,8 @@ st.set_page_config(page_title="Dashboard Performance Helsa", layout="wide", page
 
 # --- KONFIGURASI KREDENSIAL LOGIN ---
 USER_CREDENTIALS = {
-    "admin": "helsa2026","visitor"
-    "management": "helsa2026","P4ssword"
+    "admin": "helsa2026",
+    "management": "helsa2026",
 }
 
 # --- INISIALISASI SESSION STATE ---
