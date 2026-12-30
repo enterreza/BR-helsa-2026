@@ -53,6 +53,10 @@ if st.sidebar.button("🚪 Logout", use_container_width=True):
     st.session_state["logged_in"] = False
     st.rerun()
 
+if st.sidebar.button("🔄 Refresh Data (Clear Cache)", use_container_width=True):
+    st.cache_data.clear()
+    st.rerun()
+
 LOGO_FILE = "Logo_Helsa Hospital_Horizontal.png"
 if os.path.exists(LOGO_FILE):
     st.image(LOGO_FILE, use_container_width=False, width=250)
@@ -111,7 +115,7 @@ def get_quarter(bulan):
     }
     return q_map.get(bulan, 'Unknown')
 
-@st.cache_data
+@st.cache_data(ttl=300)
 def load_combined_data():
     sheet_id = "1oqXKKPNnlMOSBhkWi9_7Isjo_NYtHE2ytfeO-bSNMxY"
     sheets = {"2026": "app_data", "2025": "app_data_2025"}
@@ -147,19 +151,25 @@ def load_combined_data():
 
             # Sanitasi string & cegah error float vs str saat sorting
             if 'Cabang' not in df_tmp.columns:
+                st.warning(f"⚠️ Kolom 'Cabang' tidak ditemukan di sheet '{s_name}' (Tahun {year}).")
                 df_tmp['Cabang'] = 'Unknown'
             else:
                 df_tmp['Cabang'] = df_tmp['Cabang'].fillna('Unknown').astype(str).str.strip()
 
             if 'Bulan' not in df_tmp.columns:
+                st.warning(f"⚠️ Kolom 'Bulan' tidak ditemukan di sheet '{s_name}' (Tahun {year}).")
                 df_tmp['Bulan'] = 'Unknown'
             else:
                 df_tmp['Bulan'] = df_tmp['Bulan'].fillna('Unknown').astype(str).str.strip()
 
-            # Exclude Bunda Nanda secara eksplisit (jaga-jaga jika baris hidden tetap terekspor oleh gviz CSV)
+            # Exclude Bunda Nanda secara eksplisit
             df_tmp = df_tmp[~df_tmp['Cabang'].str.lower().str.contains('bunda nanda', na=False)].copy()
             # Hapus baris kosong jika ada
             df_tmp = df_tmp[df_tmp['Cabang'] != 'Unknown'].copy()
+
+            if df_tmp.empty:
+                st.warning(f"⚠️ Data tahun {year} (sheet '{s_name}') kosong setelah difilter.")
+                continue
             
             df_tmp['Tahun'] = str(year)
             df_tmp['Kuartal'] = df_tmp['Bulan'].apply(get_quarter)
@@ -171,7 +181,8 @@ def load_combined_data():
                 else:
                     df_tmp[col] = 0.0
             combined_list.append(df_tmp)
-        except Exception:
+        except Exception as e:
+            st.warning(f"⚠️ Gagal memuat sheet '{s_name}' (Tahun {year}): {e}")
             continue
     return pd.concat(combined_list, ignore_index=True) if combined_list else pd.DataFrame()
 
